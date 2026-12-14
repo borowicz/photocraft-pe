@@ -172,7 +172,7 @@ fn secure_log_file(_: &File) -> std::io::Result<()> {
 #[cfg(unix)]
 fn secure_existing_log(path: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
-    let file = OpenOptions::new().read(true).custom_flags(rustix::fs::OFlags::NOFOLLOW.bits()).open(path)?;
+    let file = OpenOptions::new().read(true).custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32).open(path)?;
     secure_log_file(&file)
 }
 
