@@ -157,12 +157,10 @@ fn open_lock(path: &Path) -> std::io::Result<File> {
     OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)
 }
 
-/// Restrict diagnostic logs to the current user on Unix. Log records can contain local paths
-/// and panic details; they are useful for debugging but should not be readable by other users.
+/// Set owner-only permissions through the already-open file handle.
 #[cfg(unix)]
 fn secure_log_file(file: &File) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    file.set_permissions(std::fs::Permissions::from_mode(0o600))
+    rustix::fs::fchmod(file, rustix::fs::Mode::from_raw_mode(0o600))
 }
 
 #[cfg(not(unix))]
@@ -170,7 +168,20 @@ fn secure_log_file(_: &File) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Create a fresh log with owner-only permissions (also tightens an existing destination).
+/// Open a managed log without following a final-component symlink, then restrict its mode.
+#[cfg(unix)]
+fn secure_existing_log(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = OpenOptions::new().read(true).custom_flags(rustix::fs::OFlags::NOFOLLOW.bits()).open(path)?;
+    secure_log_file(&file)
+}
+
+#[cfg(not(unix))]
+fn secure_existing_log(_: &Path) -> std::io::Result<()> {
+    Ok(())
+}
+
+/// Create a fresh log with owner-only permissions.
 fn create_log_file(path: &Path) -> std::io::Result<File> {
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true);
@@ -185,7 +196,6 @@ fn create_log_file(path: &Path) -> std::io::Result<File> {
 }
 
 /// Tighten logs left by earlier versions as well as side-by-side instance logs.
-#[cfg(unix)]
 fn secure_managed_log_files(dir: &Path) -> std::io::Result<()> {
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
@@ -199,18 +209,12 @@ fn secure_managed_log_files(dir: &Path) -> std::io::Result<()> {
         if name.as_ref() != LOG_FILE && !numbered && instance_pid(name.as_ref()).is_none() {
             continue;
         }
-        // Do not follow symlinks or change permissions on a path outside the log directory.
+        // Reject symlinks before opening; NOFOLLOW closes the final-component race.
         if !entry.file_type()?.is_file() {
             continue;
         }
-        let file = OpenOptions::new().read(true).open(entry.path())?;
-        secure_log_file(&file)?;
+        secure_existing_log(&entry.path())?;
     }
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn secure_managed_log_files(_: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
@@ -551,8 +555,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// #6432: a second launch moved the running instance's live log to `.1.log`, a third to
-    /// `.2.log`, and a fourth deleted it.
     /// Existing logs and newly rotated files are owner-only on Unix.
     #[cfg(unix)]
     #[test]
@@ -577,6 +579,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// #6432: a second launch moved the running instance's live log to `.1.log`, a third to
+    /// `.2.log`, and a fourth deleted it.
     #[test]
     fn a_second_start_leaves_the_running_instance_log_alone() {
         let _spawns = crate::no_child_spawns();
