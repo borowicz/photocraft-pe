@@ -33,7 +33,7 @@ The pinned updater implementation in `storytold/craft-libs` reads the signed rel
 - `https://getartcraft.com/launcher-catalog.toml`
 - `https://getartcraft.com/launcher-catalog.toml.sig`
 
-It can fall back to GitHub release metadata and uses GitHub release asset URLs for downloads. The catalogue is verified against a compiled Ed25519 public key. The HTTP client uses the operating-system / environment proxy configuration and HTTPS for remote endpoints; a redirect to plain HTTP for a remote download is rejected. Loopback HTTP is reserved for an explicitly configured local mirror.
+It can fall back to GitHub release metadata and uses GitHub release asset URLs for downloads. The catalogue is verified against a compiled Ed25519 public key. In normal builds, the HTTP client uses the operating-system / environment proxy configuration and enforces HTTPS for remote endpoints; a redirect to plain HTTP for a remote download is rejected. The shared updater has a developer-only `local-mirror` feature that relaxes HTTPS for testing mirrors and must not be enabled in distributed builds. Loopback HTTP is reserved for an explicitly configured local mirror.
 
 The update HTTP client documents its User-Agent as `PhotoCraft/<version>`, without a user-specific value. No device ID, account ID, document name, document path, or editing event is attached by the inspected update client. Nevertheless, contacting a remote service necessarily reveals ordinary connection metadata such as the source IP address, request time, requested endpoint and User-Agent to that service. The application's source cannot establish the remote provider's retention policy.
 
