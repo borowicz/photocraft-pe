@@ -157,6 +157,63 @@ fn open_lock(path: &Path) -> std::io::Result<File> {
     OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)
 }
 
+/// Restrict diagnostic logs to the current user on Unix. Log records can contain local paths
+/// and panic details; they are useful for debugging but should not be readable by other users.
+#[cfg(unix)]
+fn secure_log_file(file: &File) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    file.set_permissions(std::fs::Permissions::from_mode(0o600))
+}
+
+#[cfg(not(unix))]
+fn secure_log_file(_: &File) -> std::io::Result<()> {
+    Ok(())
+}
+
+/// Create a fresh log with owner-only permissions (also tightens an existing destination).
+fn create_log_file(path: &Path) -> std::io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file = options.open(path)?;
+    secure_log_file(&file)?;
+    Ok(file)
+}
+
+/// Tighten logs left by earlier versions as well as side-by-side instance logs.
+#[cfg(unix)]
+fn secure_managed_log_files(dir: &Path) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let numbered = name
+            .strip_prefix("photocraft.")
+            .and_then(|name| name.strip_suffix(".log"))
+            .and_then(|number| number.parse::<usize>().ok())
+            .is_some_and(|number| number <= KEEP);
+        if name.as_ref() != LOG_FILE && !numbered && instance_pid(name.as_ref()).is_none() {
+            continue;
+        }
+        // Do not follow symlinks or change permissions on a path outside the log directory.
+        if !entry.file_type()?.is_file() {
+            continue;
+        }
+        let file = OpenOptions::new().read(true).open(entry.path())?;
+        secure_log_file(&file)?;
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn secure_managed_log_files(_: &Path) -> std::io::Result<()> {
+    Ok(())
+}
+
 /// Take `file`'s lock without waiting: `Ok(true)` holds it, `Ok(false)` when another process holds it.
 fn try_hold(file: &File) -> std::io::Result<bool> {
     match file.try_lock() {
@@ -185,6 +242,7 @@ pub fn rotate(dir: &Path) -> std::io::Result<LogFile> {
 
 fn rotate_locked(dir: &Path) -> std::io::Result<LogFile> {
     prune_instance_logs(dir);
+    secure_managed_log_files(dir)?;
     let owner = open_lock(&dir.join(OWNER_LOCK))?;
     let state = try_hold(&owner);
     if let Ok(false) = state {
@@ -192,7 +250,7 @@ fn rotate_locked(dir: &Path) -> std::io::Result<LogFile> {
         let lock = open_lock(&instance_lock(dir, pid))?;
         let held = try_hold(&lock).unwrap_or(false);
         let path = instance_log(dir, pid);
-        let file = File::create(&path)?;
+        let file = create_log_file(&path)?;
         return Ok(LogFile { path, file, owner: held.then_some(lock) });
     }
     // This start holds the owner lock (or the file system has no locks).
@@ -204,7 +262,7 @@ fn rotate_locked(dir: &Path) -> std::io::Result<LogFile> {
         }
     }
     let path = numbered(dir, 0);
-    let file = File::create(&path)?;
+    let file = create_log_file(&path)?;
     Ok(LogFile { path, file, owner: held.then_some(owner) })
 }
 
@@ -495,6 +553,30 @@ mod tests {
 
     /// #6432: a second launch moved the running instance's live log to `.1.log`, a third to
     /// `.2.log`, and a fourth deleted it.
+    /// Existing logs and newly rotated files are owner-only on Unix.
+    #[cfg(unix)]
+    #[test]
+    fn current_and_rotated_logs_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let _spawns = crate::no_child_spawns();
+        let dir = temp_dir("permissions");
+        std::fs::create_dir_all(&dir).expect("log directory");
+        for name in [LOG_FILE, "photocraft.1.log"] {
+            let path = dir.join(name);
+            std::fs::write(&path, "previous run").expect("old log");
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).expect("make old log permissive");
+        }
+
+        let log = rotate(&dir).expect("rotate");
+        for name in [LOG_FILE, "photocraft.1.log", "photocraft.2.log"] {
+            let mode = std::fs::metadata(dir.join(name)).expect("log metadata").mode() & 0o777;
+            assert_eq!(mode, 0o600, "{name} must be readable only by its owner");
+        }
+        drop(log);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_second_start_leaves_the_running_instance_log_alone() {
         let _spawns = crate::no_child_spawns();
