@@ -188,7 +188,7 @@ fn create_log_file(path: &Path) -> std::io::Result<File> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
+        options.mode(0o600).custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32);
     }
     let file = options.open(path)?;
     secure_log_file(&file)?;
@@ -576,6 +576,29 @@ mod tests {
             assert_eq!(mode, 0o600, "{name} must be readable only by its owner");
         }
         drop(log);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A side-by-side log path that is a symlink must not truncate its target.
+    #[cfg(unix)]
+    #[test]
+    fn side_by_side_log_does_not_follow_symlink() {
+        use std::os::unix::fs::symlink;
+
+        let _spawns = crate::no_child_spawns();
+        let dir = temp_dir("symlink");
+        let first = rotate(&dir).expect("first start");
+        let target = dir.join("not-a-log.txt");
+        std::fs::write(&target, "keep this content").expect("target");
+        let link = instance_log(&dir, std::process::id());
+        symlink(&target, &link).expect("create log symlink");
+        let held = File::create(instance_lock(&dir, std::process::id())).expect("instance lock");
+        held.try_lock().expect("hold instance lock");
+
+        assert!(rotate(&dir).is_err(), "a symlink cannot be used as a new log file");
+        assert_eq!(std::fs::read_to_string(&target).expect("target remains readable"), "keep this content");
+
+        drop((first, held));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
