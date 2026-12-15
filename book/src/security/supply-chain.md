@@ -39,11 +39,41 @@ Artifacts are retained by GitHub Actions for 30 days. On pushes to `main`, a sep
 
 **Attestation scope:** the current workflow attests the SBOM files, not the final PhotoCraft binaries or installers. The repository's release workflow delegates builds and packaging to `storytold/craft-common-actions`; binary provenance requires a coordinated change to that reusable workflow and is not claimed here.
 
+### CI egress monitoring and telemetry
+
+The jobs use StepSecurity Harden Runner v2.22.4 with `egress-policy: audit`. In this mode, the action correlates outbound network connections, process execution and file events with workflow steps, then sends the collected events to StepSecurity to provide CI security insights. The resulting data can include remote domains/IPs, process information and paths inside the checked-out repository.
+
+This is a **third-party CI telemetry flow**, separate from PhotoCraft's runtime behavior and end-user data. It is not a telemetry-free control. The action's `disable-telemetry: true` input is only supported when `egress-policy` is set to `block`; using it would require a reviewed outbound allowlist. See the [pinned Harden Runner documentation](https://github.com/step-security/harden-runner/tree/1d88384fd173af6ecb012dfd0264a306b711241a).
+
+
 ### License inventory
 
 CycloneDX output includes license metadata supplied by Cargo package metadata and upstream package manifests. This repository does not yet enforce a strict `cargo-deny` license allowlist. That gate should be added only after the actual inventory has been reviewed and exceptions documented; otherwise a guessed allowlist could either block legitimate dependencies or silently permit incompatible terms.
 
 An SBOM license field is an inventory hint, not a legal determination. Bundled assets, vendored code, dynamically linked system libraries and downstream packaging changes may need separate review.
+
+#### First generated baseline (2026-12-15)
+
+The first successful CI artifact on head `a52b81f81bb5b3475a8b046caa12839869d98649` contained:
+
+| Inventory | Components | Components without a declared license | Distinct license expressions | Repeated package names |
+|---|---:|---:|---:|---:|
+| Desktop | 955 | 0 | 39 | 85 |
+| CLI | 827 | 0 | 37 | 52 |
+
+The inventory includes expressions that need explicit review before release-policy decisions. Examples include:
+
+- `self_cell 1.3.0`: `Apache-2.0 OR GPL-2.0-only`.
+- `r-efi 5.3.0` and `6.0.0`: `MIT OR Apache-2.0 OR LGPL-2.1-or-later`.
+- `option-ext 0.2.0`: `MPL-2.0`.
+- `epaint_default_fonts 0.37.0`: `(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0`.
+- `webpki-root-certs 1.0.12` and `webpki-roots 1.0.12`: `CDLA-Permissive-2.0`.
+- `jpeg-encoder 0.7.1`: `(MIT OR Apache-2.0) AND IJG`.
+
+These expressions are not automatically licensing violations: `OR` indicates alternatives, while `AND` records cumulative terms. The SBOM does not establish which license choice is exercised or whether all required notices/assets are packaged correctly. The repeated-name counts also include target-specific and source-distinct dependencies; they are inventory signals, not proof of runtime duplication.
+
+This baseline is sufficient to explain why no guessed global license allowlist or duplicate-version deny rule was enabled. Review the identified package expressions and the exact shipping target set before tightening those gates.
+
 
 ## Local commands
 
