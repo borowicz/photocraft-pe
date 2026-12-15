@@ -154,7 +154,17 @@ fn instance_pid(name: &str) -> Option<u32> {
 }
 
 fn open_lock(path: &Path) -> std::io::Result<File> {
-    OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // Lock files are created beside logs; don't follow a substituted final-component symlink.
+        options.mode(0o600).custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32);
+    }
+    let file = options.open(path)?;
+    secure_log_file(&file)?;
+    Ok(file)
 }
 
 /// Set owner-only permissions through the already-open file handle.
@@ -576,6 +586,44 @@ mod tests {
             assert_eq!(mode, 0o600, "{name} must be readable only by its owner");
         }
         drop(log);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Existing lock files are tightened to owner-only permissions on Unix.
+    #[cfg(unix)]
+    #[test]
+    fn lock_files_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = temp_dir("lock-permissions");
+        std::fs::create_dir_all(&dir).expect("lock directory");
+        let path = dir.join(OWNER_LOCK);
+        std::fs::write(&path, "lock").expect("old lock");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).expect("make old lock permissive");
+
+        let lock = open_lock(&path).expect("open lock");
+        let mode = std::fs::metadata(&path).expect("lock metadata").mode() & 0o777;
+        assert_eq!(mode, 0o600, "lock file must be readable only by its owner");
+        drop(lock);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A lock path replaced with a symlink must not open the target.
+    #[cfg(unix)]
+    #[test]
+    fn lock_file_does_not_follow_symlink() {
+        use std::os::unix::fs::symlink;
+
+        let dir = temp_dir("lock-symlink");
+        std::fs::create_dir_all(&dir).expect("lock directory");
+        let target = dir.join("not-a-lock.txt");
+        std::fs::write(&target, "keep this content").expect("target");
+        let link = dir.join(OWNER_LOCK);
+        symlink(&target, &link).expect("create lock symlink");
+
+        assert!(open_lock(&link).is_err(), "a lock path cannot follow a symlink");
+        assert_eq!(std::fs::read_to_string(&target).expect("target remains readable"), "keep this content");
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 
