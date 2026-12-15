@@ -154,7 +154,78 @@ fn instance_pid(name: &str) -> Option<u32> {
 }
 
 fn open_lock(path: &Path) -> std::io::Result<File> {
-    OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // Lock files are created beside logs; don't follow a substituted final-component symlink.
+        options.mode(0o600).custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32);
+    }
+    let file = options.open(path)?;
+    secure_log_file(&file)?;
+    Ok(file)
+}
+
+/// Set owner-only permissions through the already-open file handle.
+#[cfg(unix)]
+fn secure_log_file(file: &File) -> std::io::Result<()> {
+    rustix::fs::fchmod(file, rustix::fs::Mode::from_raw_mode(0o600))
+}
+
+#[cfg(not(unix))]
+fn secure_log_file(_: &File) -> std::io::Result<()> {
+    Ok(())
+}
+
+/// Open a managed log without following a final-component symlink, then restrict its mode.
+#[cfg(unix)]
+fn secure_existing_log(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = OpenOptions::new().read(true).custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32).open(path)?;
+    secure_log_file(&file)
+}
+
+#[cfg(not(unix))]
+fn secure_existing_log(_: &Path) -> std::io::Result<()> {
+    Ok(())
+}
+
+/// Create a fresh log with owner-only permissions.
+fn create_log_file(path: &Path) -> std::io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600).custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32);
+    }
+    let file = options.open(path)?;
+    secure_log_file(&file)?;
+    Ok(file)
+}
+
+/// Tighten logs left by earlier versions as well as side-by-side instance logs.
+fn secure_managed_log_files(dir: &Path) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let numbered = name
+            .strip_prefix("photocraft.")
+            .and_then(|name| name.strip_suffix(".log"))
+            .and_then(|number| number.parse::<usize>().ok())
+            .is_some_and(|number| number <= KEEP);
+        if name.as_ref() != LOG_FILE && !numbered && instance_pid(name.as_ref()).is_none() {
+            continue;
+        }
+        // Reject symlinks before opening; NOFOLLOW closes the final-component race.
+        if !entry.file_type()?.is_file() {
+            continue;
+        }
+        secure_existing_log(&entry.path())?;
+    }
+    Ok(())
 }
 
 /// Take `file`'s lock without waiting: `Ok(true)` holds it, `Ok(false)` when another process holds it.
@@ -185,6 +256,7 @@ pub fn rotate(dir: &Path) -> std::io::Result<LogFile> {
 
 fn rotate_locked(dir: &Path) -> std::io::Result<LogFile> {
     prune_instance_logs(dir);
+    secure_managed_log_files(dir)?;
     let owner = open_lock(&dir.join(OWNER_LOCK))?;
     let state = try_hold(&owner);
     if let Ok(false) = state {
@@ -192,7 +264,7 @@ fn rotate_locked(dir: &Path) -> std::io::Result<LogFile> {
         let lock = open_lock(&instance_lock(dir, pid))?;
         let held = try_hold(&lock).unwrap_or(false);
         let path = instance_log(dir, pid);
-        let file = File::create(&path)?;
+        let file = create_log_file(&path)?;
         return Ok(LogFile { path, file, owner: held.then_some(lock) });
     }
     // This start holds the owner lock (or the file system has no locks).
@@ -204,7 +276,7 @@ fn rotate_locked(dir: &Path) -> std::io::Result<LogFile> {
         }
     }
     let path = numbered(dir, 0);
-    let file = File::create(&path)?;
+    let file = create_log_file(&path)?;
     Ok(LogFile { path, file, owner: held.then_some(owner) })
 }
 
@@ -490,6 +562,91 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.join("photocraft.1.log")).expect("1"), "run 3");
         assert_eq!(std::fs::read_to_string(dir.join("photocraft.2.log")).expect("2"), "run 2");
         assert!(!dir.join("photocraft.3.log").exists(), "only {KEEP} old logs are kept");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Existing logs and newly rotated files are owner-only on Unix.
+    #[cfg(unix)]
+    #[test]
+    fn current_and_rotated_logs_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let _spawns = crate::no_child_spawns();
+        let dir = temp_dir("permissions");
+        std::fs::create_dir_all(&dir).expect("log directory");
+        for name in [LOG_FILE, "photocraft.1.log"] {
+            let path = dir.join(name);
+            std::fs::write(&path, "previous run").expect("old log");
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).expect("make old log permissive");
+        }
+
+        let log = rotate(&dir).expect("rotate");
+        for name in [LOG_FILE, "photocraft.1.log", "photocraft.2.log"] {
+            let mode = std::fs::metadata(dir.join(name)).expect("log metadata").mode() & 0o777;
+            assert_eq!(mode, 0o600, "{name} must be readable only by its owner");
+        }
+        drop(log);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Existing lock files are tightened to owner-only permissions on Unix.
+    #[cfg(unix)]
+    #[test]
+    fn lock_files_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = temp_dir("lock-permissions");
+        std::fs::create_dir_all(&dir).expect("lock directory");
+        let path = dir.join(OWNER_LOCK);
+        std::fs::write(&path, "lock").expect("old lock");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).expect("make old lock permissive");
+
+        let lock = open_lock(&path).expect("open lock");
+        let mode = std::fs::metadata(&path).expect("lock metadata").mode() & 0o777;
+        assert_eq!(mode, 0o600, "lock file must be readable only by its owner");
+        drop(lock);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A lock path replaced with a symlink must not open the target.
+    #[cfg(unix)]
+    #[test]
+    fn lock_file_does_not_follow_symlink() {
+        use std::os::unix::fs::symlink;
+
+        let dir = temp_dir("lock-symlink");
+        std::fs::create_dir_all(&dir).expect("lock directory");
+        let target = dir.join("not-a-lock.txt");
+        std::fs::write(&target, "keep this content").expect("target");
+        let link = dir.join(OWNER_LOCK);
+        symlink(&target, &link).expect("create lock symlink");
+
+        assert!(open_lock(&link).is_err(), "a lock path cannot follow a symlink");
+        assert_eq!(std::fs::read_to_string(&target).expect("target remains readable"), "keep this content");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A side-by-side log path that is a symlink must not truncate its target.
+    #[cfg(unix)]
+    #[test]
+    fn side_by_side_log_does_not_follow_symlink() {
+        use std::os::unix::fs::symlink;
+
+        let _spawns = crate::no_child_spawns();
+        let dir = temp_dir("symlink");
+        let first = rotate(&dir).expect("first start");
+        let target = dir.join("not-a-log.txt");
+        std::fs::write(&target, "keep this content").expect("target");
+        let link = instance_log(&dir, std::process::id());
+        symlink(&target, &link).expect("create log symlink");
+        let held = File::create(instance_lock(&dir, std::process::id())).expect("instance lock");
+        held.try_lock().expect("hold instance lock");
+
+        assert!(rotate(&dir).is_err(), "a symlink cannot be used as a new log file");
+        assert_eq!(std::fs::read_to_string(&target).expect("target remains readable"), "keep this content");
+
+        drop((first, held));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -36,6 +36,7 @@
 # Security
 
 - [Overview](security/overview.md)
+- [Privacy and telemetry](security/privacy-and-telemetry.md)
 - [Threat model](security/threat-model.md)
 - [Trust boundaries](security/trust-boundaries.md)
 - [Secure file handling](security/secure-file-handling.md)

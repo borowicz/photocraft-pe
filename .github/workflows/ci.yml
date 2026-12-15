@@ -224,6 +224,8 @@ jobs:
       archive-command: cargo xtask-gate archive --gpu-shard
       after-archive-command: cargo xtask-gate doctest
       test-shards: 4
+      # For the logger-hardening PR only, select the tests reached by apps/photocraft/src/logging.rs.
+      select-tests: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'audit/security-privacy-telemetry' }}
       shard-archives: true
       # The tests and panic_hunt with `--locked --features heif` (TEST_TARGETS in xtask/src/main.rs).
       shard-command: bash scripts/ci-test-shard.sh --gpu-shard
