@@ -18,11 +18,11 @@ The initial scan reported five vulnerability records in three package names. The
 
 | Package | Previous version | Updated version | Advisory |
 |---|---:|---:|---|
-| `lopdf` | 0.38.0 | 0.42.0 | [RUSTSEC-2026-0187](https://rustsec.org/advisories/RUSTSEC-2026-0187) |
+| `lopdf` | 0.38.0 | 0.48.0 | [RUSTSEC-2026-0187](https://rustsec.org/advisories/RUSTSEC-2026-0187) |
 | `serde_json` | 1.0.154 | 1.0.157 | [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650), [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649), [RUSTSEC-2026-0659](https://rustsec.org/advisories/RUSTSEC-2026-0659) |
 | `url` | 2.5.8 | 2.5.9 | [RUSTSEC-2026-0592](https://rustsec.org/advisories/RUSTSEC-2026-0592) |
 
-`lopdf` is used only as a development dependency by the PDF export tests in `photocraft-io`; it is not in the native application's runtime dependency path. Version 0.42.0 includes a limit on PDF array and dictionary nesting depth. The other upgrades are in the resolved application dependency graph.
+`lopdf` is used only as a development dependency by the PDF export tests in `photocraft-io`; it is not in the native application's runtime dependency path. Version 0.42.0 first supplied the required nesting-depth limit, but the newer `0.48.0` release was selected after CI exposed a compatibility bug in `0.42.0`: it preferred a font's `/Encoding` dictionary over an available `/ToUnicode` CMap, causing the PDF text-extraction tests to return empty strings. Version 0.48.0 prioritizes `/ToUnicode` and also retains the bounded parser/extraction protections. The other upgrades are in the resolved application dependency graph.
 
 The same lock refresh moved `serde`, `serde_core` and `serde_derive` from 1.0.229 to 1.0.230, and removed the now-unused `rand 0.9`, `rand_chacha 0.9`, `rand_core 0.9`, `ppv-lite86`, `nom_locate` and `bytecount` packages. It did not suppress or allow-list the five vulnerability records.
 
