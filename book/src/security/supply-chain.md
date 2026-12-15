@@ -4,7 +4,7 @@ This page records the dependency and software-inventory controls run by this rep
 
 ## CI controls
 
-The `Supply Chain` workflow runs on pull requests and pushes targeting `main` or `dev`, on a weekly schedule, and by manual dispatch.
+The `Supply Chain` workflow runs on pull requests targeting `main` or `dev`, pushes to `main`, `dev` or `security/**` branches, on a weekly schedule, and by manual dispatch.
 
 ### RustSec advisory audit
 
