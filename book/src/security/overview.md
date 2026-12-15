@@ -13,8 +13,8 @@ PhotoCraft processes complex attacker-controlled files and exposes automation th
 | Automation filesystem | Separate read roots and one write root held as directory capabilities; traversal and symlink escapes refused; writes are atomic replacements | A hardlink inside a root still reads the inode it names outside the root; writing over it replaces only the link, leaving the outside name unchanged |
 | Control TCP | Loopback binding; bearer-token authentication; rooted read/write authority; 1 MiB request lines; 8 MiB replies; 16 active connections; I/O timeouts | No general method capabilities, encryption, client identity, explicit JSON-depth policy, aggregate session-memory/command-duration budgets, or audit trail |
 | MCP | Stdio; typed tools; authenticated and bounded bridge; rooted read/write authority; 256-step batches with aggregate reply budgets; headless preview/output ceilings | No general tool authorization scopes, aggregate session-memory accounting, or command cancellation; desktop screenshot capture is admission-bounded (4 outstanding requests, 128 MiB per image, 256 MiB aggregate, 8 s deadline) but that admission is far above the 8 MiB reply cap |
-| Dependencies | Cargo lockfile and normal CI build/test/clippy | No `cargo-audit` or `cargo-deny` job/configuration confirmed in current tree |
-| Releases | Checksums and platform signing/notarization paths when secrets are configured | Signing can be absent; no SBOM generation confirmed in current tree |
+| Dependencies | Cargo lockfile; RustSec advisory audit; `cargo-deny` Git source allowlist and revision-pinned Git dependencies | License policy is documented but not enforced pending a reviewed allowlist; duplicate versions and wildcard requirements are warnings during baseline review |
+| Releases | Checksums and platform signing/notarization paths; CycloneDX 1.7 SBOMs for desktop and CLI; SBOM attestations on pushes to `main` | Current attestations cover SBOM files, not final release binaries; OS/system libraries are outside the Cargo SBOM |
 
 The table is a snapshot of the current repository, not a guarantee about deployed artifacts. Verify source and release evidence for high-risk use.
 
@@ -26,6 +26,6 @@ The table is a snapshot of the current repository, not a guarantee about deploye
    desktop import/export, command duration/cancellation, and the gap between screenshot
    admission and the reply ceiling.
 4. Expand PSD/PSB, codec, and `.pcraft` fuzzing with regression corpora.
-5. Add dependency advisories/license policy checks and release SBOMs.
+5. Review the generated SBOM license inventory and establish a justified allowlist; coordinate binary provenance with the external reusable release workflow.
 
-Start with the [Threat model](threat-model.md), then use the focused pages for file handling, parsers, fuzzing, and automation.
+Start with the [Threat model](threat-model.md), then use the focused pages for file handling, parsers, fuzzing, automation, and [supply-chain controls](supply-chain.md).

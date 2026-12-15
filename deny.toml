@@ -1,0 +1,34 @@
+# Dependency source policy.
+# Registry dependencies must come from crates.io (cargo-deny default).
+# Git dependencies must use one of the reviewed repositories below and pin an immutable rev.
+
+[graph]
+targets = [
+  "wasm32-unknown-unknown",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-apple-darwin",
+  "aarch64-apple-darwin",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+  "x86_64-unknown-freebsd",
+]
+all-features = false
+
+[bans]
+# Report duplicate versions and wildcard requirements without making the first rollout
+# fail on an unreviewed baseline.
+multiple-versions = "warn"
+wildcards = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+required-git-spec = "rev"
+allow-git = [
+  "https://github.com/storytold/craft-ai-integrations",
+  "https://github.com/storytold/craft-libs",
+  "https://github.com/storytold/egui.git",
+  "https://github.com/storytold/winit.git",
+  "https://github.com/storytold/winprint.rs",
+]

@@ -16,8 +16,8 @@ concurrency:
 
 jobs:
   sonarcloud:
-    # Track shared CI improvements on main.
-    uses: storytold/craft-common-actions/.github/workflows/sonarcloud.yml@main
+    # Pin the reusable workflow to the reviewed revision; pass only the two secrets it declares.
+    uses: storytold/craft-common-actions/.github/workflows/sonarcloud.yml@90e9b78ba5b05268e50f170dd73b4a8c5e6da555
     with:
       timeout-minutes: 120
       fonts-ref: cc9269cd8d8258785dac603fba3122e5d2556795
@@ -25,4 +25,6 @@ jobs:
       build-cache: false
       python-coverage-source: packaging
       python-coverage-script: packaging/nightly-tests.py
-    secrets: inherit
+    secrets:
+      SONAR_CLOUD_PAT: ${{ secrets.SONAR_CLOUD_PAT }}
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
