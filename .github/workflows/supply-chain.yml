@@ -77,8 +77,8 @@ jobs:
           cargo cyclonedx --manifest-path apps/photocraft/Cargo.toml --features heif --format json --describe crate --spec-version 1.7 --target all
           cargo cyclonedx --manifest-path apps/photocraft-cli/Cargo.toml --features heif --format json --describe crate --spec-version 1.7 --target all
           mkdir -p sbom
-          cp apps/photocraft/bom.json sbom/photocraft.cdx.json
-          cp apps/photocraft-cli/bom.json sbom/photocraft-cli.cdx.json
+          cp apps/photocraft/photocraft.cdx.json sbom/photocraft.cdx.json
+          cp apps/photocraft-cli/photocraft-cli.cdx.json sbom/photocraft-cli.cdx.json
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
