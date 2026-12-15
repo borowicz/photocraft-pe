@@ -39,6 +39,20 @@ The update HTTP client documents its User-Agent as `PhotoCraft/<version>`, witho
 
 An update check is network activity, but it is not evidence of product analytics. No separate analytics/event pipeline was found in the reviewed application source or lockfile.
 
+### Font store and native font UI
+
+The native dependency graph contains `craft-font-store` and `ureq`, transitively through `craft-font-manager`. This matters when reading `Cargo.lock`: the presence of an HTTP client in the lockfile does not by itself prove that PhotoCraft makes font requests.
+
+At the pinned Craft revision, the font store defaults to `Network::Off`. Its documentation says it makes no requests at startup; network access is limited to explicit index fetches and font/language-pack installs after the user enables downloads. An agent-side store cannot enable network access on its own. If activated, its built-in font index and files can be fetched from jsDelivr and raw GitHub; user-added sources and an optional preview service can introduce other user-selected HTTPS hosts.
+
+In PhotoCraft's native UI, the inspected code uses the font picker and scans locally installed fonts. The source review did not find construction of `SuiteStore::for_user`, calls to `allow_downloads` or `fetch_indexes`, or use of the framework's `FontsPanel`. Therefore the dependency is present, but a native font-download request path was **not confirmed** in the application source. Runtime instrumentation would be required to rule out all indirect calls conclusively.
+
+### Browser build: host-served fonts
+
+The browser build has a separate, explicit font-loading path in `apps/photocraft-web/src/web.rs`. It reads `fonts/manifest.txt` from the web host and fetches font files only when needed: script fallback fonts may be requested for the browser's language, while other families are fetched when text layout or the font picker asks for them.
+
+The fetcher uses relative paths and `RequestMode::SameOrigin`; the manifest parser rejects absolute URLs and path traversal. When the manifest supplies a valid SHA-256, it is passed as Subresource Integrity. These requests go to the PhotoCraft web page's own origin, not to an independently configured third-party font API. The web host will still see ordinary browser request metadata and the requested font paths.
+
 ### Other network paths
 
 The TCP control service binds to loopback; MCP normally uses stdio and can optionally bridge to that local control listener. These are local automation transports, not a cloud service. The reviewed implementation does not require an account or a PhotoCraft-hosted backend for document editing. A user-configured proxy or local mirror can change the network route for update operations.
