@@ -41,10 +41,34 @@ Artifacts are retained by GitHub Actions for 30 days. On pushes to `main`, a sep
 
 ### CI egress monitoring and telemetry
 
-The jobs use StepSecurity Harden Runner v2.22.4 with `egress-policy: audit`. In this mode, the action correlates outbound network connections, process execution and file events with workflow steps, then sends the collected events to StepSecurity to provide CI security insights. The resulting data can include remote domains/IPs, process information and paths inside the checked-out repository.
+The current `dev` branch contains 19 StepSecurity Harden Runner invocations across five workflows:
 
-This is a **third-party CI telemetry flow**, separate from PhotoCraft's runtime behavior and end-user data. It is not a telemetry-free control. The action's `disable-telemetry: true` input is only supported when `egress-policy` is set to `block`; using it would require a reviewed outbound allowlist. See the [pinned Harden Runner documentation](https://github.com/step-security/harden-runner/tree/1d88384fd173af6ecb012dfd0264a306b711241a).
+| Workflow | Harden Runner invocations |
+|---|---:|
+| `.github/workflows/ci.yml` | 13 |
+| `.github/workflows/packaging-lint.yml` | 3 |
+| `.github/workflows/cache-prune.yml` | 1 |
+| `.github/workflows/nightly-macos.yml` | 1 |
+| `.github/workflows/perf-nightly.yml` | 1 |
+| **Existing total** | **19** |
 
+This PR adds three more invocations in `.github/workflows/supply-chain.yml`. If merged, the inventory becomes 22 invocations across six workflows. All inspected invocations use `egress-policy: audit`.
+
+Audit mode observes outbound network activity; it does not enforce an outbound allowlist. Harden Runner's process monitor exposes network events correlated with workflow steps and file-write events. Its documented process view also exposes process names and arguments, and file-write paths. This makes the runner activity visible to StepSecurity and sends CI security telemetry to that third party. The events relate to CI jobs, checked-out source and build activity; they are not PhotoCraft end-user analytics or runtime telemetry.
+
+The pinned action's `disable-telemetry` input defaults to `false` and is documented as available only with `egress-policy: block`. It therefore cannot be used to disable StepSecurity telemetry while retaining the current `audit` mode. Moving to `block` would require a tested outbound-domain allowlist for each job; removing the action would remove this external monitoring flow but also its egress visibility. This is a security-versus-telemetry trade-off, not a telemetry-free configuration.
+
+References: [Harden Runner README and event visibility](https://github.com/step-security/harden-runner/blob/1d88384fd173af6ecb012dfd0264a306b711241a/README.md), [pinned action inputs](https://github.com/step-security/harden-runner/blob/1d88384fd173af6ecb012dfd0264a306b711241a/action.yml).
+
+### SonarCloud analysis
+
+The repository also sends CI analysis data to SonarCloud through `.github/workflows/sonarcloud.yml`. The called reusable workflow builds and tests the project, produces Rust coverage data (and the configured Python coverage for `packaging`), then runs the SonarCloud scanner against `https://sonarcloud.io`. This is a separate third-party CI data flow from Harden Runner.
+
+The caller now pins the reusable workflow to the reviewed commit `90e9b78ba5b05268e50f170dd73b4a8c5e6da555` instead of the moving `@main` reference. It also passes only `SONAR_CLOUD_PAT` and `SONAR_TOKEN`, rather than using `secrets: inherit` to expose every caller secret to the called workflow. GitHub documents that `secrets: inherit` passes all calling-workflow secrets; explicit mappings provide a narrower boundary.
+
+**Remaining limitation:** the pinned reusable workflow itself references some nested Craft actions through mutable `@main` refs. Pinning the reusable workflow does not pin those nested dependencies. They should be reviewed and pinned in the shared `craft-common-actions` repository as a separate coordinated change.
+
+References: [GitHub reusable workflow secret passing](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idsecrets), [GitHub workflow dependency pinning](https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles).
 
 ### License inventory
 
@@ -73,7 +97,6 @@ The inventory includes expressions that need explicit review before release-poli
 These expressions are not automatically licensing violations: `OR` indicates alternatives, while `AND` records cumulative terms. The SBOM does not establish which license choice is exercised or whether all required notices/assets are packaged correctly. The repeated-name counts also include target-specific and source-distinct dependencies; they are inventory signals, not proof of runtime duplication.
 
 This baseline is sufficient to explain why no guessed global license allowlist or duplicate-version deny rule was enabled. Review the identified package expressions and the exact shipping target set before tightening those gates.
-
 
 ## Local commands
 
