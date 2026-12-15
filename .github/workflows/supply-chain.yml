@@ -39,8 +39,8 @@ jobs:
 
       - name: Install pinned dependency scanners
         run: |
-          cargo install --locked --version 0.24.0 cargo-audit
-          cargo install --locked --version 0.20.2 cargo-deny
+          cargo install --locked --version 0.23.0 cargo-audit
+          cargo install --locked --version 0.22.3 cargo-deny
 
       - name: Audit the committed lockfile
         working-directory: ${{ runner.temp }}
