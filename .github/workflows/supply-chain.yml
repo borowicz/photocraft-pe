@@ -2,7 +2,7 @@ name: Supply Chain
 
 on:
   push:
-    branches: [main, dev]
+    branches: [main, dev, 'security/**']
   pull_request:
     branches: [main, dev]
   schedule:
