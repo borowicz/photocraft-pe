@@ -8,13 +8,13 @@ The `Supply Chain` workflow runs on pull requests targeting `main` or `dev`, pus
 
 ### RustSec advisory audit
 
-CI installs the pinned `cargo-audit` release and audits the committed `Cargo.lock` against the RustSec Advisory Database. The command operates on the lockfile rather than resolving a new dependency set.
+CI installs `cargo-audit 0.23.0` and audits the committed `Cargo.lock` against the RustSec Advisory Database. The command operates on the lockfile rather than resolving a new dependency set.
 
 This detects published Rust crate advisories represented in the lockfile. It does not scan shipped binaries, operating-system packages, system libraries loaded dynamically at runtime, or vulnerabilities that have not yet been published to the advisory database.
 
 ### Dependency source policy
 
-CI runs `cargo-deny check bans sources` using the root `deny.toml`.
+CI installs `cargo-deny 0.22.3` and runs `cargo-deny check bans sources` using the root `deny.toml`.
 
 - Registry dependencies are restricted to the default crates.io registry; unknown registries are denied.
 - Git dependencies must declare an immutable `rev`.
