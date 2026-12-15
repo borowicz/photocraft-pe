@@ -60,7 +60,7 @@ cargo cyclonedx --manifest-path apps/photocraft-cli/Cargo.toml \
   --features heif --format json --describe crate --spec-version 1.7 --target all
 ```
 
-The CycloneDX commands write `bom.json` next to each package manifest. CI copies those files into its artifact directory.
+The CycloneDX commands write a `<package>.cdx.json` file next to each `Cargo.toml` in the workspace. CI copies the `photocraft.cdx.json` and `photocraft-cli.cdx.json` files from their respective application directories into its artifact directory.
 
 ## Current limitations
 
