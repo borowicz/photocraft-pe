@@ -12,6 +12,25 @@ CI installs `cargo-audit 0.23.0` and audits the committed `Cargo.lock` against t
 
 This detects published Rust crate advisories represented in the lockfile. It does not scan shipped binaries, operating-system packages, system libraries loaded dynamically at runtime, or vulnerabilities that have not yet been published to the advisory database.
 
+#### Remediated advisories (2026-12-15)
+
+The initial scan reported five vulnerability records in three package names. The lockfile and the PDF test dependency were then refreshed:
+
+| Package | Previous version | Updated version | Advisory |
+|---|---:|---:|---|
+| `lopdf` | 0.38.0 | 0.42.0 | [RUSTSEC-2026-0187](https://rustsec.org/advisories/RUSTSEC-2026-0187) |
+| `serde_json` | 1.0.154 | 1.0.157 | [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650), [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649), [RUSTSEC-2026-0659](https://rustsec.org/advisories/RUSTSEC-2026-0659) |
+| `url` | 2.5.8 | 2.5.9 | [RUSTSEC-2026-0592](https://rustsec.org/advisories/RUSTSEC-2026-0592) |
+
+`lopdf` is used only as a development dependency by the PDF export tests in `photocraft-io`; it is not in the native application's runtime dependency path. Version 0.42.0 includes a limit on PDF array and dictionary nesting depth. The other upgrades are in the resolved application dependency graph.
+
+The same lock refresh moved `serde`, `serde_core` and `serde_derive` from 1.0.229 to 1.0.230, and removed the now-unused `rand 0.9`, `rand_chacha 0.9`, `rand_core 0.9`, `ppv-lite86`, `nom_locate` and `bytecount` packages. It did not suppress or allow-list the five vulnerability records.
+
+The initial scan also reported maintenance and yanked-version warnings. Those are tracked separately from vulnerability findings: the lock refresh removes the yanked Serde 1.0.229 packages, but packages reported as unmaintained without a fixed release (including `chrono`, `proc-macro-error`, `ttf-parser` and the zbus name/variant family) still need a dependency-owner review. A warning is not evidence that an exploitable vulnerability exists.
+
+The post-refresh `cargo-audit` run on the final PR head is the required confirmation that the five vulnerability records are gone; do not treat the lockfile diff alone as a passing scan.
+
+
 ### Dependency source policy
 
 CI installs `cargo-deny 0.22.3` and runs `cargo-deny check bans sources` using the root `deny.toml`.
